@@ -1,33 +1,30 @@
 {
-  "schema_version": 1,
-  "product": "AICORE SERVER",
-  "channel": "stable",
-  "latest_version": "0.2.0",
-  "minimum_supported_version": "0.2.0",
-  "published_at": "2026-12-04",
-  "release_url": "https://github.com/samybecker73-ops/AICORESERVEUR-UPDATE/releases",
-  "release_tag": null,
-  "notes": [
+  "signed": {
+    "schema_version": 2,
+    "product": "AICORE SERVER",
+    "channel": "stable",
+    "latest_version": "0.2.0",
+    "minimum_supported_version": "0.2.0",
+    "published_at": "2026-12-04T13:32:58Z",
+    "expires_at": "2027-01-03T13:32:58Z",
+    "release_url": "https://github.com/samybecker73-ops/AICORESERVEUR-UPDATE/releases",
+    "release_tag": null,
+    "notes": [
+      {
+        "title": "AICORE Server 0.2.0 — initial feed",
+        "items": [
+          "Premier manifeste public signé pour initialiser le canal stable.",
+          "Aucun paquet installable n’est encore publié."
+        ]
+      }
+    ],
+    "assets": []
+  },
+  "signatures": [
     {
-      "title": "AICORE Server 0.2.0 — Update Center",
-      "items": [
-        "Ajout d'une page Update Center dans l'administration.",
-        "Connexion en lecture seule au manifeste public GitHub AICORESERVEUR-UPDATE.",
-        "Affichage de la version installée, de la dernière version stable et des notes de version.",
-        "Ajout de tests backend pour le contrôle du flux de mises à jour."
-      ]
-    },
-    {
-      "title": "Sécurité et limites",
-      "items": [
-        "Aucun secret GitHub n'est embarqué dans l'application.",
-        "La vérification ne télécharge et n'exécute aucun fichier.",
-        "L'installation automatique, la vérification de signature et le retour arrière restent désactivés dans cette version."
-      ]
+      "keyid": "aicore-release-ed25519-2026-12",
+      "method": "ed25519",
+      "sig": "SdBuetOSrYBuGqoIxRm4I1f8vEB3sN8KIjBNVrKd9Q2fZzX2IyDL36zXInZcM6GXre7Cwc9dUNUtjIQfaNNaDw=="
     }
-  ],
-  "assets": [],
-  "installation_method": "manual_not_available_yet",
-  "installation_supported": false,
-  "signature": null
+  ]
 }
