@@ -1,0 +1,224 @@
+name: Publish AICORE Server update
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (MAJOR.MINOR.PATCH)"
+        required: true
+        default: "0.3.0"
+        type: string
+      source_ref:
+        description: "Branch, tag or commit from the private source repository"
+        required: true
+        default: "main"
+        type: string
+      release_notes:
+        description: "Release notes (one change per line)"
+        required: true
+        default: "AICORE Server signed updater, package integrity checks and rollback support."
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aicoreserver-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AICORE_SOURCE_TOKEN: ${{ secrets.AICORE_SOURCE_TOKEN }}
+      AICORE_UPDATE_SIGNING_KEY: ${{ secrets.AICORE_UPDATE_SIGNING_KEY }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      RELEASE_NOTES: ${{ inputs.release_notes }}
+    steps:
+      - name: Checkout public update repository
+        uses: actions/checkout@v4
+
+      - name: Verify required secrets and release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$AICORE_SOURCE_TOKEN" || { echo "Missing AICORE_SOURCE_TOKEN" >&2; exit 1; }
+          test -n "$AICORE_UPDATE_SIGNING_KEY" || { echo "Missing AICORE_UPDATE_SIGNING_KEY" >&2; exit 1; }
+          python - <<'PY'
+          import os, re
+          if not re.fullmatch(r"\d+\.\d+\.\d+", os.environ["RELEASE_VERSION"]):
+              raise SystemExit("Release version must use MAJOR.MINOR.PATCH")
+          PY
+
+      - name: Checkout private source repository
+        uses: actions/checkout@v4
+        with:
+          repository: samybecker73-ops/AICORESERVEUR
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.AICORE_SOURCE_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Reassemble and verify private source bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_prefix="private-source/source-bundle/aicoreserver-source-v${RELEASE_VERSION}.tar.gz.b64.part-"
+          shopt -s nullglob
+          parts=("${bundle_prefix}"*)
+          test "${#parts[@]}" -gt 0 || { echo "Private source bundle segments not found: ${bundle_prefix}*" >&2; exit 1; }
+          expected=0
+          for part in "${parts[@]}"; do
+            suffix="${part##*.part-}"
+            printf -v expected_suffix '%03d' "$expected"
+            test "$suffix" = "$expected_suffix" || { echo "Missing or out-of-order source bundle segment: expected ${expected_suffix}, got ${suffix}" >&2; exit 1; }
+            expected=$((expected + 1))
+          done
+          cat "${parts[@]}" > "$RUNNER_TEMP/source-bundle.b64"
+          base64 --decode "$RUNNER_TEMP/source-bundle.b64" > "$RUNNER_TEMP/aicoreserver-source.tar.gz"
+          actual_bundle_sha=$(sha256sum "$RUNNER_TEMP/aicoreserver-source.tar.gz" | cut -d ' ' -f1)
+          expected_bundle_sha="037b6492cb580da240f1057b7539d868d1670383b2c48ef4b91e7315f82b3b0c"
+          test "$actual_bundle_sha" = "$expected_bundle_sha" || { echo "Private source bundle SHA-256 mismatch" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/source"
+          tar -xzf "$RUNNER_TEMP/aicoreserver-source.tar.gz" -C "$RUNNER_TEMP/source"
+          test -f "$RUNNER_TEMP/source/docker-compose.yml"
+          test -f "$RUNNER_TEMP/source/.aicore-release.json"
+
+      - name: Validate release version and package marker
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "source"
+          requested = os.environ["RELEASE_VERSION"]
+          marker = json.loads((root / ".aicore-release.json").read_text())
+          package = json.loads((root / "package.json").read_text())
+          main = (root / "backend/app/main.py").read_text()
+          assert marker["product"] == "AICORE SERVER"
+          assert marker["version"] == requested
+          assert package["version"] == requested
+          assert f'APP_VERSION = "{requested}"' in main
+          PY
+
+      - name: Test backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --no-cache-dir -r "$RUNNER_TEMP/source/backend/requirements.txt" pytest httpx
+          cd "$RUNNER_TEMP/source/backend"
+          python -m compileall -q app shared
+          pytest -q
+
+      - name: Build and type-check frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build
+
+      - name: Package release
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/source"
+          asset="$RUNNER_TEMP/aicore-server-v${RELEASE_VERSION}.tar.gz"
+          tar -czf "$asset" -C "$root" \
+            --exclude=.git --exclude=node_modules --exclude=.next \
+            --exclude=.venv --exclude=venv --exclude=__pycache__ \
+            --exclude=.pytest_cache --exclude=*.tsbuildinfo --exclude=*.log .
+          size=$(stat -c '%s' "$asset")
+          sha=$(sha256sum "$asset" | cut -d ' ' -f1)
+          test "$size" -le 524288000
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "asset_name=$(basename "$asset")" >> "$GITHUB_OUTPUT"
+          echo "asset_size=$size" >> "$GITHUB_OUTPUT"
+          echo "asset_sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          printf '%s\n' "$RELEASE_NOTES" > "$RUNNER_TEMP/release-notes.md"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${{ steps.package.outputs.asset }}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+              --title "AICORE Server ${RELEASE_VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$tag" "${{ steps.package.outputs.asset }}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "AICORE Server ${RELEASE_VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+
+      - name: Create and sign latest manifest
+        shell: bash
+        env:
+          ASSET_NAME: ${{ steps.package.outputs.asset_name }}
+          ASSET_SIZE: ${{ steps.package.outputs.asset_size }}
+          ASSET_SHA256: ${{ steps.package.outputs.asset_sha256 }}
+        run: |
+          set -euo pipefail
+          python -m pip install --no-cache-dir cryptography==46.0.4
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          now = datetime.now(timezone.utc).replace(microsecond=0)
+          version = os.environ["RELEASE_VERSION"]
+          tag = f"v{version}"
+          notes = [line.strip(" -\\t") for line in os.environ["RELEASE_NOTES"].splitlines() if line.strip()]
+          payload = {
+            "schema_version": 2,
+            "product": "AICORE SERVER",
+            "channel": "stable",
+            "latest_version": version,
+            "minimum_supported_version": "0.2.0",
+            "published_at": now.isoformat().replace("+00:00", "Z"),
+            "expires_at": (now + timedelta(days=30)).isoformat().replace("+00:00", "Z"),
+            "release_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/tag/{tag}",
+            "release_tag": tag,
+            "notes": [{"title": f"AICORE Server {version}", "items": notes}],
+            "assets": [{
+              "name": os.environ["ASSET_NAME"],
+              "platform": "linux-docker-compose",
+              "url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/{os.environ['ASSET_NAME']}",
+              "sha256": os.environ["ASSET_SHA256"],
+              "size_bytes": int(os.environ["ASSET_SIZE"]),
+            }],
+          }
+          payload_path = Path(os.environ["RUNNER_TEMP"]) / "manifest-payload.json"
+          payload_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+          PY
+          python scripts/sign_manifest.py --payload "$RUNNER_TEMP/manifest-payload.json" --output latest.json
+          python scripts/validate_manifest.py
+
+      - name: Publish latest.json to the public update feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/${GITHUB_REPOSITORY}/contents/latest.json" --jq .sha)
+          content=$(base64 -w0 latest.json)
+          gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/latest.json" \
+            -f message="Publish AICORE Server ${RELEASE_VERSION} signed update manifest" \
+            -f content="$content" \
+            -f sha="$current_sha" \
+            -f branch="main" >/dev/null
+          echo "Published signed update manifest for AICORE Server ${RELEASE_VERSION}."
