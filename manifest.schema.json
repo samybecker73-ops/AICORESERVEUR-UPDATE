@@ -1,37 +1,62 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/samybecker73-ops/AICORESERVEUR-UPDATE/main/manifest.schema.json",
-  "title": "AICORE Server update manifest",
+  "title": "AICORE Server signed update manifest envelope",
   "type": "object",
-  "required": ["schema_version", "product", "channel", "latest_version", "published_at", "release_url", "notes", "assets", "installation_supported"],
+  "required": ["signed", "signatures"],
   "properties": {
-    "schema_version": { "const": 1 },
-    "product": { "const": "AICORE SERVER" },
-    "channel": { "enum": ["stable", "beta", "development"] },
-    "latest_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-    "minimum_supported_version": { "type": "string" },
-    "published_at": { "type": "string", "format": "date" },
-    "release_url": { "type": "string", "format": "uri", "pattern": "^https://github\\.com/samybecker73-ops/AICORESERVEUR-UPDATE/" },
-    "release_tag": { "type": ["string", "null"] },
-    "notes": { "type": "array", "items": { "type": ["string", "object"] } },
-    "assets": {
+    "signed": {
+      "type": "object",
+      "required": ["schema_version", "product", "channel", "latest_version", "minimum_supported_version", "published_at", "expires_at", "release_url", "notes", "assets"],
+      "properties": {
+        "schema_version": {"const": 2},
+        "product": {"const": "AICORE SERVER"},
+        "channel": {"enum": ["stable", "beta"]},
+        "latest_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "minimum_supported_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "published_at": {"type": "string", "format": "date-time"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "release_url": {"type": "string", "format": "uri", "pattern": "^https://github\\.com/samybecker73-ops/AICORESERVEUR-UPDATE/releases"},
+        "release_tag": {"type": ["string", "null"]},
+        "notes": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "oneOf": [
+              {"type": "string", "maxLength": 1000},
+              {"type": "object", "required": ["title", "items"], "properties": {"title": {"type": "string", "maxLength": 200}, "items": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 1000}}}, "additionalProperties": false}
+            ]
+          }
+        },
+        "assets": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["name", "platform", "url", "sha256", "size_bytes"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^aicore-server-v[0-9]+\\.[0-9]+\\.[0-9]+\\.tar\\.gz$"},
+              "platform": {"const": "linux-docker-compose"},
+              "url": {"type": "string", "format": "uri", "pattern": "^https://github\\.com/samybecker73-ops/AICORESERVEUR-UPDATE/releases/download/"},
+              "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+              "size_bytes": {"type": "integer", "minimum": 1, "maximum": 524288000}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signatures": {
       "type": "array",
+      "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["name", "url", "platform", "sha256"],
-        "properties": {
-          "name": { "type": "string" },
-          "url": { "type": "string", "format": "uri", "pattern": "^https://github\\.com/" },
-          "platform": { "type": "string" },
-          "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
-          "signature_url": { "type": "string", "format": "uri" }
-        },
+        "required": ["keyid", "method", "sig"],
+        "properties": {"keyid": {"type": "string"}, "method": {"const": "ed25519"}, "sig": {"type": "string"}},
         "additionalProperties": false
       }
-    },
-    "installation_method": { "type": "string" },
-    "installation_supported": { "type": "boolean" },
-    "signature": { "type": ["object", "null"] }
+    }
   },
   "additionalProperties": false
 }
