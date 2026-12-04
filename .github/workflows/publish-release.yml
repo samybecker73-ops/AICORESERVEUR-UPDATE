@@ -75,10 +75,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bundle_prefix="private-source/source-bundle/aicoreserver-source-v${RELEASE_VERSION}.tar.gz.b64.part-"
+          bundle_dir="private-source/source-bundle"
+          bundle_prefix="$bundle_dir/aicoreserver-source-v${RELEASE_VERSION}.tar.gz.b64.part-"
+          checksum_file="$bundle_dir/aicoreserver-source-v${RELEASE_VERSION}.tar.gz.sha256"
           shopt -s nullglob
           parts=("${bundle_prefix}"*)
           test "${#parts[@]}" -gt 0 || { echo "Private source bundle segments not found: ${bundle_prefix}*" >&2; exit 1; }
+          test -f "$checksum_file" || { echo "Private source bundle checksum missing: $checksum_file" >&2; exit 1; }
           expected=0
           for part in "${parts[@]}"; do
             suffix="${part##*.part-}"
@@ -88,8 +91,9 @@ jobs:
           done
           cat "${parts[@]}" > "$RUNNER_TEMP/source-bundle.b64"
           base64 --decode "$RUNNER_TEMP/source-bundle.b64" > "$RUNNER_TEMP/aicoreserver-source.tar.gz"
+          expected_bundle_sha=$(awk 'NR == 1 {print $1}' "$checksum_file")
+          [[ "$expected_bundle_sha" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Invalid source bundle SHA-256 file" >&2; exit 1; }
           actual_bundle_sha=$(sha256sum "$RUNNER_TEMP/aicoreserver-source.tar.gz" | cut -d ' ' -f1)
-          expected_bundle_sha="037b6492cb580da240f1057b7539d868d1670383b2c48ef4b91e7315f82b3b0c"
           test "$actual_bundle_sha" = "$expected_bundle_sha" || { echo "Private source bundle SHA-256 mismatch" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/source"
           tar -xzf "$RUNNER_TEMP/aicoreserver-source.tar.gz" -C "$RUNNER_TEMP/source"
