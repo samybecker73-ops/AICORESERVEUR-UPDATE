@@ -1,0 +1,33 @@
+name: Validate update manifest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate JSON syntax and product metadata
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("latest.json").read_text(encoding="utf-8"))
+          assert manifest["product"] == "AICORE SERVER"
+          assert manifest["channel"] in {"stable", "beta", "development"}
+          assert len(manifest["latest_version"].split(".")) == 3
+          assert manifest["release_url"].startswith("https://github.com/samybecker73-ops/AICORESERVEUR-UPDATE/")
+          assert isinstance(manifest["notes"], list)
+          assert isinstance(manifest["assets"], list)
+          print(f"Validated AICORE Server {manifest['latest_version']} manifest")
+          PY
