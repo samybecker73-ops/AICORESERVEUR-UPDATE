@@ -30,22 +30,24 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
-      AICORE_SOURCE_TOKEN: ${{ secrets.AICORE_SOURCE_TOKEN }}
-      AICORE_UPDATE_SIGNING_KEY: ${{ secrets.AICORE_UPDATE_SIGNING_KEY }}
       RELEASE_VERSION: ${{ inputs.version }}
       SOURCE_REF: ${{ inputs.source_ref }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
     steps:
       - name: Checkout public update repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Verify required secrets and release version
         shell: bash
+        env:
+          SOURCE_TOKEN_CHECK: ${{ secrets.AICORE_SOURCE_TOKEN }}
+          SIGNING_KEY_CHECK: ${{ secrets.AICORE_UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          test -n "$AICORE_SOURCE_TOKEN" || { echo "Missing AICORE_SOURCE_TOKEN" >&2; exit 1; }
-          test -n "$AICORE_UPDATE_SIGNING_KEY" || { echo "Missing AICORE_UPDATE_SIGNING_KEY" >&2; exit 1; }
+          test -n "$SOURCE_TOKEN_CHECK" || { echo "Missing AICORE_SOURCE_TOKEN" >&2; exit 1; }
+          test -n "$SIGNING_KEY_CHECK" || { echo "Missing AICORE_UPDATE_SIGNING_KEY" >&2; exit 1; }
           python - <<'PY'
           import os, re
           if not re.fullmatch(r"\d+\.\d+\.\d+", os.environ["RELEASE_VERSION"]):
@@ -156,6 +158,8 @@ jobs:
 
       - name: Create or update GitHub Release asset
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="v${RELEASE_VERSION}"
@@ -175,6 +179,7 @@ jobs:
       - name: Create and sign latest manifest
         shell: bash
         env:
+          AICORE_UPDATE_SIGNING_KEY: ${{ secrets.AICORE_UPDATE_SIGNING_KEY }}
           ASSET_NAME: ${{ steps.package.outputs.asset_name }}
           ASSET_SIZE: ${{ steps.package.outputs.asset_size }}
           ASSET_SHA256: ${{ steps.package.outputs.asset_sha256 }}
@@ -216,6 +221,8 @@ jobs:
 
       - name: Publish latest.json to the public update feed
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           current_sha=$(gh api "repos/${GITHUB_REPOSITORY}/contents/latest.json" --jq .sha)
