@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/samybecker73-ops/AICORESERVEUR-UPDATE/main/manifest.schema.json",
+  "title": "AICORE Server update manifest",
+  "type": "object",
+  "required": ["schema_version", "product", "channel", "latest_version", "published_at", "release_url", "notes", "assets", "installation_supported"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "product": { "const": "AICORE SERVER" },
+    "channel": { "enum": ["stable", "beta", "development"] },
+    "latest_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "minimum_supported_version": { "type": "string" },
+    "published_at": { "type": "string", "format": "date" },
+    "release_url": { "type": "string", "format": "uri", "pattern": "^https://github\\.com/samybecker73-ops/AICORESERVEUR-UPDATE/" },
+    "release_tag": { "type": ["string", "null"] },
+    "notes": { "type": "array", "items": { "type": ["string", "object"] } },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "url", "platform", "sha256"],
+        "properties": {
+          "name": { "type": "string" },
+          "url": { "type": "string", "format": "uri", "pattern": "^https://github\\.com/" },
+          "platform": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+          "signature_url": { "type": "string", "format": "uri" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "installation_method": { "type": "string" },
+    "installation_supported": { "type": "boolean" },
+    "signature": { "type": ["object", "null"] }
+  },
+  "additionalProperties": false
+}
